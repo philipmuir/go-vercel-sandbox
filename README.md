@@ -46,7 +46,7 @@ if err != nil {
 fmt.Println("exit code:", res.ExitCode)
 ```
 
-A runnable version is in [`examples/basics`](examples/basics/main.go).
+There are thirteen runnable programs in [`examples`](examples/README.md), ported from the TypeScript and Python SDKs' examples.
 
 ## Credentials
 
@@ -295,6 +295,8 @@ go test -race ./...
 ```
 
 Tests run against a local fake of the API and need no credentials or network.
+
+There is also an opt-in suite that runs the client against the TypeScript SDK's own mock of the API; see [`test/integration`](test/integration/README.md).
 
 ## Licence
 
