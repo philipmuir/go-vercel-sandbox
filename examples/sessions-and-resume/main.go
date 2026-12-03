@@ -9,15 +9,18 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 func main() {
+	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	if err := run(ctx); err != nil {
@@ -39,12 +42,8 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err := sb.Delete(context.WithoutCancel(ctx), sandbox.DeleteParams{}); err != nil {
-			log.Printf("delete: %v", err)
-		}
-		fmt.Println("deleted sandbox", name)
-	}()
+	// sb is reassigned below, so read it when the function returns.
+	defer func() { teardown.Sandbox(ctx, sb) }()
 
 	if err := sb.FS().WriteFile(ctx, "workspace/message.txt", []byte("hello from persistent storage\n"), 0); err != nil {
 		return err

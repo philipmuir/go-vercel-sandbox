@@ -6,7 +6,15 @@ Each directory is a runnable program:
 go run ./examples/basics
 ```
 
-They all talk to the real API, so they need credentials: either `VERCEL_OIDC_TOKEN` (run `vercel link` then `vercel env pull`), or `VERCEL_TOKEN` with `VERCEL_TEAM_ID` and `VERCEL_PROJECT_ID`. They create real sandboxes, which are billed, and clean up after themselves on exit.
+They all talk to the real API, so they need credentials: either `VERCEL_OIDC_TOKEN` (run `vercel link` then `vercel env pull`), or `VERCEL_TOKEN` with `VERCEL_TEAM_ID` and `VERCEL_PROJECT_ID`. They create real sandboxes, which are billed while running.
+
+On exit each example stops its sandbox and leaves it in place, so you can inspect it in the dashboard or resume it. A stopped sandbox is not billed for compute. Pass `--cleanup` to delete it instead, along with any snapshots it took:
+
+```sh
+go run ./examples/basics --cleanup
+```
+
+The ending is shared by all examples and lives in [`internal/teardown`](internal/teardown/teardown.go).
 
 | Example | What it shows | Ported from |
 |---|---|---|

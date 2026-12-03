@@ -7,14 +7,17 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 func main() {
+	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	if err := run(ctx); err != nil {
@@ -23,14 +26,12 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	cleanup := context.WithoutCancel(ctx)
-
 	fmt.Println("Creating sandbox...")
 	first, err := sandbox.Create(ctx, sandbox.CreateParams{Timeout: 2 * time.Minute})
 	if err != nil {
 		return err
 	}
-	defer first.Delete(cleanup, sandbox.DeleteParams{})
+	defer teardown.Sandbox(ctx, first)
 
 	const file = "/vercel/sandbox/hello-world"
 	err = first.WriteFiles(ctx, []sandbox.File{{Path: file, Content: []byte("Hello World from Vercel Sandbox snapshots!\n")}})
@@ -45,7 +46,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer snap.Delete(cleanup)
+	defer teardown.Snapshot(ctx, snap)
 
 	fmt.Println("Snapshots in this project:")
 	page, err := sandbox.ListSnapshots(ctx, sandbox.ListSnapshotsParams{Limit: 10})
@@ -64,7 +65,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer second.Delete(cleanup, sandbox.DeleteParams{})
+	defer teardown.Sandbox(ctx, second)
 
 	data, err := second.ReadFileBytes(ctx, sandbox.ReadFileParams{Path: file})
 	if err != nil {

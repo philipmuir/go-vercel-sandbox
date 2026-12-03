@@ -6,12 +6,14 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"os"
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 const tool = `import argparse, json, sys
@@ -32,6 +34,7 @@ print(f"wrote {args.output}")
 `
 
 func main() {
+	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	out, err := runScript(ctx, "ship the go example\nkeep logs visible\n", tool)
@@ -47,7 +50,7 @@ func runScript(ctx context.Context, input, script string) (string, error) {
 		return "", err
 	}
 	// Deferred cleanup plays the part of Python's "with" block.
-	defer sb.Delete(context.WithoutCancel(ctx), sandbox.DeleteParams{})
+	defer teardown.Sandbox(ctx, sb)
 
 	// Parent directories are created as part of the upload.
 	err = sb.WriteFiles(ctx, []sandbox.File{
