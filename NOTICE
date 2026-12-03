@@ -1,0 +1,9 @@
+vercel-sandbox-go
+Copyright 2026 The vercel-sandbox-go authors
+
+This is an unofficial Go client for Vercel Sandbox. It is not published or
+supported by Vercel.
+
+It is a port of the Vercel Sandbox SDK for TypeScript (@vercel/sandbox),
+Copyright 2025 Vercel Inc., licensed under the Apache License, Version 2.0:
+https://github.com/vercel/sandbox
