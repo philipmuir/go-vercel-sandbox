@@ -7,12 +7,14 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 // greet needs only the ability to write a file and run a command, so it
@@ -30,6 +32,7 @@ func greet(ctx context.Context, ec sandbox.ExecutionContext) (string, error) {
 }
 
 func main() {
+	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if err := run(ctx); err != nil {
@@ -42,7 +45,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer sb.Stop(context.WithoutCancel(ctx))
+	defer teardown.Sandbox(ctx, sb)
 
 	alice, err := sb.CreateUser(ctx, "alice")
 	if err != nil {

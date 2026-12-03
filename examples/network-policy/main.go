@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 func githubPolicy(token string) *sandbox.NetworkPolicy {
@@ -38,6 +40,7 @@ func githubPolicy(token string) *sandbox.NetworkPolicy {
 }
 
 func main() {
+	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if err := run(ctx); err != nil {
@@ -76,7 +79,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer sb.Stop(context.WithoutCancel(ctx))
+	defer teardown.Sandbox(ctx, sb)
 
 	for _, url := range []string{"https://api.github.com/rate_limit", "https://example.com"} {
 		s, err := status(ctx, sb, url)

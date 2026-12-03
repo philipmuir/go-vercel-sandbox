@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -14,9 +15,11 @@ import (
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 func main() {
+	flag.Parse()
 	// Ctrl-C cancels the context, which ends the wait below.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -35,14 +38,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		fmt.Println("\nShutting down...")
-		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if _, err := sb.Stop(cleanup); err != nil {
-			log.Printf("stop: %v", err)
-		}
-	}()
+	defer teardown.Sandbox(ctx, sb)
 
 	fmt.Println("Installing dependencies...")
 	install, err := sb.RunCommand(ctx, sandbox.RunCommandParams{
@@ -81,7 +77,7 @@ func run(ctx context.Context) error {
 	// Block until the server exits or the user interrupts.
 	fin, err := server.Wait(ctx)
 	if ctx.Err() != nil {
-		return nil // interrupted: the deferred Stop cleans up
+		return nil // interrupted: the deferred teardown stops the sandbox
 	}
 	if err != nil {
 		return err

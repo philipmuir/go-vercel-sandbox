@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 // ScriptRunner is the kind of long-lived component an application wires up
@@ -29,7 +31,7 @@ func (r *ScriptRunner) Run(ctx context.Context, script string) (string, error) {
 		return "", err
 	}
 	// Cleanup sits outside the command's deadline below.
-	defer sb.Delete(context.WithoutCancel(ctx), sandbox.DeleteParams{})
+	defer teardown.Sandbox(ctx, sb)
 
 	// A context deadline bounds the whole call: retries, streaming, all of it.
 	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -65,6 +67,7 @@ func (t loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func main() {
+	flag.Parse()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	// Construction does no network I/O, so it fits ordinary dependency

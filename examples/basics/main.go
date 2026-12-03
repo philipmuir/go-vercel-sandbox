@@ -11,15 +11,18 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 func main() {
+	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	if err := run(ctx); err != nil {
@@ -42,14 +45,8 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Whatever happens below, do not leave the sandbox behind.
-	defer func() {
-		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		defer stop()
-		if err := sb.Delete(cleanup, sandbox.DeleteParams{}); err != nil {
-			log.Printf("delete: %v", err)
-		}
-	}()
+	// Whatever happens below, stop the sandbox (or delete it, with --cleanup).
+	defer teardown.Sandbox(ctx, sb)
 	fmt.Printf("Sandbox %s created\n\n", sb.Name())
 
 	// 1. Where are we, and what is here?
@@ -178,6 +175,5 @@ echo "Process completed normally"
 		return err
 	}
 	fmt.Print("CPUs: ", nproc)
-	fmt.Println("Deleting the sandbox...")
 	return nil
 }

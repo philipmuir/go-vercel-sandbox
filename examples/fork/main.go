@@ -7,15 +7,18 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"flag"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 func main() {
+	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	if err := run(ctx); err != nil {
@@ -24,7 +27,6 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	cleanup := context.WithoutCancel(ctx)
 	suffix := strings.ToLower(rand.Text()[:12])
 
 	source, err := sandbox.Create(ctx, sandbox.CreateParams{
@@ -37,7 +39,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer source.Delete(cleanup, sandbox.DeleteParams{DeleteOrphanSnapshots: true})
+	defer teardown.Sandbox(ctx, source)
 
 	const file = "workspace/message.txt"
 	if err := source.FS().WriteFile(ctx, file, []byte("source version\n"), 0); err != nil {
@@ -63,7 +65,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer forked.Delete(cleanup, sandbox.DeleteParams{})
+	defer teardown.Sandbox(ctx, forked)
 
 	copied, err := forked.FS().ReadFile(ctx, file)
 	if err != nil {

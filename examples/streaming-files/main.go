@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -16,11 +17,13 @@ import (
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 const dataSize = 8 << 20 // 8 MiB
 
 func main() {
+	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if err := run(ctx); err != nil {
@@ -43,7 +46,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer sb.Stop(context.WithoutCancel(ctx))
+	defer teardown.Sandbox(ctx, sb)
 
 	// Upload: give the file as a Reader with its Size and it is streamed
 	// into the request as it is read.

@@ -6,12 +6,14 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"os"
 	"time"
 
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
 )
 
 const program = `package main
@@ -24,6 +26,7 @@ func main() {
 `
 
 func main() {
+	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	if err := run(ctx); err != nil {
@@ -36,7 +39,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer sb.Stop(context.WithoutCancel(ctx))
+	defer teardown.Sandbox(ctx, sb)
 
 	fmt.Println("Installing Go...")
 	install, err := sb.RunCommand(ctx, sandbox.RunCommandParams{
