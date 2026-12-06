@@ -7,13 +7,16 @@
 //	cli-vercel-sbx resume  <name>             start it again and time the resume
 //	cli-vercel-sbx exec    <name> -- <cmd> [args...]   run a command (resumes if stopped)
 //	cli-vercel-sbx stop    <name>
+//	cli-vercel-sbx move    <name> <region>    change the region it runs in, e.g. syd1
+//	cli-vercel-sbx create  [name]             a new persistent sandbox (-region, -image)
+//	cli-vercel-sbx delete  <name>             the sandbox and its snapshots
 //
 // Credentials are read from an env file (-env, default ".env"): VERCEL_TOKEN,
 // VERCEL_TEAM_ID (or VERCEL_ORG_ID) and VERCEL_PROJECT_ID. The token is never
 // printed.
 //
-// info and list only read. resume and exec start a session, which is billed
-// until it stops: run `cli-vercel-sbx stop` afterwards, or pass -stop.
+// info and list only read. resume, exec and create start a session, which is
+// billed until it stops: run `cli-vercel-sbx stop` afterwards, or pass -stop.
 package main
 
 import (
@@ -32,7 +35,7 @@ import (
 	sandbox "github.com/philipmuir/vercel-sandbox-go"
 )
 
-const usage = `usage: cli-vercel-sbx [-env file] [-timeout d] [-stop] <command> [args]
+const usage = `usage: cli-vercel-sbx [flags] <command> [args]
 
 commands:
   list                          sandboxes in the project
@@ -40,6 +43,9 @@ commands:
   resume  <name>                start a stopped sandbox and time it
   exec    <name> -- <cmd> ...   run a command, resuming the sandbox if needed
   stop    <name>                stop the current session
+  move    <name> <region>       change the region the sandbox runs in (it must be stopped)
+  create  [name]                create a persistent sandbox, using -region and -image
+  delete  <name>                delete the sandbox and the snapshots only it uses
 
 flags:
 `
@@ -47,7 +53,10 @@ flags:
 func main() {
 	envFile := flag.String("env", ".env", "env file holding VERCEL_TOKEN, VERCEL_TEAM_ID and VERCEL_PROJECT_ID")
 	timeout := flag.Duration("timeout", 5*time.Minute, "limit for the whole run")
-	stopAfter := flag.Bool("stop", false, "after resume or exec, stop the sandbox again")
+	stopAfter := flag.Bool("stop", false, "after resume, exec or create, stop the sandbox again")
+	region := flag.String("region", "", "create: region to run in, e.g. syd1 (default: the API's, iad1)")
+	image := flag.String("image", "", "create: base image, e.g. vercel/sandbox/node:24 (default: the API's)")
+	sudo := flag.Bool("sudo", false, "exec: run the command as root")
 	flag.Usage = func() {
 		fmt.Fprint(os.Stderr, usage)
 		flag.PrintDefaults()
@@ -63,7 +72,7 @@ func main() {
 	ctx, cancelTimeout := context.WithTimeout(ctx, *timeout)
 	defer cancelTimeout()
 
-	code, err := run(ctx, *envFile, *stopAfter, flag.Args())
+	code, err := run(ctx, *envFile, *stopAfter, options{region: *region, image: *image, sudo: *sudo}, flag.Args())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cli-vercel-sbx:", describe(err))
 		if code == 0 {
@@ -74,7 +83,15 @@ func main() {
 	os.Exit(code)
 }
 
-func run(ctx context.Context, envFile string, stopAfter bool, args []string) (int, error) {
+// options are the flags that only some commands read: region and image by
+// create, sudo by exec.
+type options struct {
+	region string
+	image  string
+	sudo   bool
+}
+
+func run(ctx context.Context, envFile string, stopAfter bool, opts options, args []string) (int, error) {
 	client, err := newClient(envFile)
 	if err != nil {
 		return 1, err
@@ -114,7 +131,7 @@ func run(ctx context.Context, envFile string, stopAfter bool, args []string) (in
 		if err != nil {
 			return 1, err
 		}
-		code, err := execIn(ctx, sb, argv)
+		code, err := execIn(ctx, sb, argv, opts.sudo)
 		// Stop even when the command failed: a session left running is billed.
 		if stopErr := maybeStop(ctx, sb, stopAfter); stopErr != nil {
 			err = errors.Join(err, stopErr)
@@ -126,6 +143,34 @@ func run(ctx context.Context, envFile string, stopAfter bool, args []string) (in
 			return 2, err
 		}
 		return 0, stop(ctx, client, name)
+	case "move":
+		name, more, err := nameAndRest(cmd, rest)
+		if err != nil {
+			return 2, err
+		}
+		if len(more) != 1 || more[0] == "" {
+			return 2, errors.New("move: give the sandbox name and one region, e.g. cli-vercel-sbx move my-sandbox syd1")
+		}
+		return 0, move(ctx, client, name, sandbox.Region(more[0]))
+	case "create":
+		if len(rest) > 1 {
+			return 2, errors.New("create: takes at most one argument, the sandbox name")
+		}
+		name := ""
+		if len(rest) == 1 {
+			name = rest[0]
+		}
+		sb, err := create(ctx, client, name, opts)
+		if err != nil {
+			return 1, err
+		}
+		return 0, maybeStop(ctx, sb, stopAfter)
+	case "delete":
+		name, _, err := nameAndRest(cmd, rest)
+		if err != nil {
+			return 2, err
+		}
+		return 0, deleteSandbox(ctx, client, name)
 	default:
 		return 2, fmt.Errorf("unknown command %q (run cli-vercel-sbx -h)", cmd)
 	}
@@ -287,9 +332,9 @@ func resume(ctx context.Context, client *sandbox.Client, name string) (*sandbox.
 
 // execIn runs argv in the sandbox, streaming its output, and returns its
 // exit code.
-func execIn(ctx context.Context, sb *sandbox.Sandbox, argv []string) (int, error) {
+func execIn(ctx context.Context, sb *sandbox.Sandbox, argv []string, sudo bool) (int, error) {
 	began := time.Now()
-	res, err := sb.RunCommand(ctx, sandbox.RunCommandParams{Cmd: argv[0], Args: argv[1:], Stdout: os.Stdout, Stderr: os.Stderr})
+	res, err := sb.RunCommand(ctx, sandbox.RunCommandParams{Cmd: argv[0], Args: argv[1:], Sudo: sudo, Stdout: os.Stdout, Stderr: os.Stderr})
 	if err != nil {
 		return 1, fmt.Errorf("run %q: %w", argv[0], err)
 	}
@@ -319,6 +364,67 @@ func stop(ctx context.Context, client *sandbox.Client, name string) error {
 		return nil
 	}
 	return stopSandbox(ctx, sb)
+}
+
+// move changes the region the sandbox's next session runs in. The sandbox
+// is not started.
+func move(ctx context.Context, client *sandbox.Client, name string, region sandbox.Region) error {
+	sb, err := client.Get(ctx, sandbox.GetParams{Name: name, Resume: sandbox.Ptr(false)})
+	if err != nil {
+		return err
+	}
+	before := sb.Info()
+	if before.Status != sandbox.StatusStopped {
+		return fmt.Errorf("move: %s is %s; stop it first (cli-vercel-sbx stop %s)", name, before.Status, name)
+	}
+	began := time.Now()
+	if err := sb.Update(ctx, sandbox.UpdateParams{Region: region}); err != nil {
+		return fmt.Errorf("move to %s: %w", region, err)
+	}
+	fmt.Fprintf(os.Stderr, "update accepted in %s\n", time.Since(began).Round(time.Millisecond))
+	// Read it back: what the API now reports is the result, not what was asked for.
+	after, err := client.Get(ctx, sandbox.GetParams{Name: name, Resume: sandbox.Ptr(false)})
+	if err != nil {
+		return fmt.Errorf("read back after move: %w", err)
+	}
+	printInfo(after)
+	if got := after.Info().Region; got != region {
+		return fmt.Errorf("move: asked for %s but the sandbox reports %s (was %s)", region, got, before.Region)
+	}
+	fmt.Fprintf(os.Stderr, "%s moved from %s to %s; its next session starts there\n", name, before.Region, region)
+	return nil
+}
+
+// create makes a persistent sandbox with a five-minute session timeout and
+// reports how long the first start took.
+func create(ctx context.Context, client *sandbox.Client, name string, opts options) (*sandbox.Sandbox, error) {
+	began := time.Now()
+	sb, err := client.Create(ctx, sandbox.CreateParams{
+		Name:       name,
+		Region:     sandbox.Region(opts.region),
+		Image:      opts.image,
+		Persistent: sandbox.PersistenceOn,
+		Timeout:    5 * time.Minute,
+	})
+	took := time.Since(began)
+	if err != nil {
+		return nil, fmt.Errorf("create (failed after %s): %w", took.Round(time.Millisecond), err)
+	}
+	fmt.Fprintf(os.Stderr, "created %s in %s\n", sb.Name(), took.Round(time.Millisecond))
+	printInfo(sb)
+	return sb, nil
+}
+
+func deleteSandbox(ctx context.Context, client *sandbox.Client, name string) error {
+	sb, err := client.Get(ctx, sandbox.GetParams{Name: name, Resume: sandbox.Ptr(false)})
+	if err != nil {
+		return err
+	}
+	if err := sb.Delete(ctx, sandbox.DeleteParams{DeleteOrphanSnapshots: true}); err != nil {
+		return fmt.Errorf("delete: %w", err)
+	}
+	fmt.Printf("deleted %s and the snapshots only it used\n", name)
+	return nil
 }
 
 func stopSandbox(ctx context.Context, sb *sandbox.Sandbox) error {
