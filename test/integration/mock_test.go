@@ -27,7 +27,7 @@ import (
 	"testing"
 	"time"
 
-	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	sandbox "github.com/philipmuir/go-vercel-sandbox"
 )
 
 var bridge struct {

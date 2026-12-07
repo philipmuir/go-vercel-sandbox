@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	sandbox "github.com/philipmuir/go-vercel-sandbox"
 )
 
 var cleanup = flag.Bool("cleanup", false, "delete the sandbox on exit instead of leaving it stopped for inspection")

@@ -36,7 +36,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	sandbox "github.com/philipmuir/vercel-sandbox-go"
+	sandbox "github.com/philipmuir/go-vercel-sandbox"
 )
 
 const usage = `usage: cli-vercel-sbx [flags] <command> [args]

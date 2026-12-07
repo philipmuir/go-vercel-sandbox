@@ -10,15 +10,15 @@ It is a port of the TypeScript SDK, [`@vercel/sandbox`](https://github.com/verce
 ## Install
 
 ```sh
-go get github.com/philipmuir/vercel-sandbox-go
+go get github.com/philipmuir/go-vercel-sandbox
 ```
 
-The import path ends in `vercel-sandbox-go` but the package is named `sandbox`. Name it explicitly in the import so the code reads clearly, or pick an alias if `sandbox` collides with a name of your own:
+The import path ends in `go-vercel-sandbox` but the package is named `sandbox`. Name it explicitly in the import so the code reads clearly, or pick an alias if `sandbox` collides with a name of your own:
 
 ```go
-import sandbox "github.com/philipmuir/vercel-sandbox-go"
+import sandbox "github.com/philipmuir/go-vercel-sandbox"
 
-import vsb "github.com/philipmuir/vercel-sandbox-go" // aliased
+import vsb "github.com/philipmuir/go-vercel-sandbox" // aliased
 ```
 
 ## Quick start

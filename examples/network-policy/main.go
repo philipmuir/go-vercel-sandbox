@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	sandbox "github.com/philipmuir/vercel-sandbox-go"
-	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
+	sandbox "github.com/philipmuir/go-vercel-sandbox"
+	"github.com/philipmuir/go-vercel-sandbox/examples/internal/teardown"
 )
 
 func githubPolicy(token string) *sandbox.NetworkPolicy {

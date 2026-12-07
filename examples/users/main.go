@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	sandbox "github.com/philipmuir/vercel-sandbox-go"
-	"github.com/philipmuir/vercel-sandbox-go/examples/internal/teardown"
+	sandbox "github.com/philipmuir/go-vercel-sandbox"
+	"github.com/philipmuir/go-vercel-sandbox/examples/internal/teardown"
 )
 
 // greet needs only the ability to write a file and run a command, so it
