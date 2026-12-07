@@ -4,8 +4,10 @@ package teardown
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"time"
 
@@ -53,5 +55,43 @@ func Snapshot(ctx context.Context, snap *sandbox.Snapshot) {
 	defer cancel()
 	if err := snap.Delete(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "could not delete snapshot %s: %v\n", snap.ID(), err)
+	}
+}
+
+// Drive deletes d, its data and its named snapshots when run with --cleanup,
+// and otherwise leaves it: a sandbox left stopped for inspection still
+// mounts it. A drive is billed for the data it holds until it is deleted.
+//
+// Defer it before the sandboxes that mount the drive, so that it runs after
+// they are gone: a drive mounted read-write cannot be deleted.
+func Drive(ctx context.Context, d *sandbox.Drive) {
+	if !*cleanup {
+		fmt.Fprintf(os.Stderr, "left drive %s; run with --cleanup to delete it\n", d.Name())
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if err := deleteDrive(ctx, d); err != nil {
+		fmt.Fprintf(os.Stderr, "could not delete drive %s: %v\n", d.Name(), err)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "deleted drive %s\n", d.Name())
+}
+
+// deleteDrive deletes d, trying again while the API answers 409. A drive
+// stays attached for a moment after the sandbox that mounted it read-write
+// is deleted while still running.
+func deleteDrive(ctx context.Context, d *sandbox.Drive) error {
+	for {
+		err := d.Delete(ctx)
+		var apiErr *sandbox.APIError
+		if err == nil || !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusConflict {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(2 * time.Second):
+		}
 	}
 }

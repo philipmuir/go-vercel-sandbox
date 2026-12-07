@@ -89,6 +89,10 @@ const (
 type Mount struct {
 	// Drive is the name of the drive.
 	Drive string `json:"drive"`
+	// Snapshot names one of the drive's named snapshots to mount instead of
+	// the drive itself. It requires Mode [MountSnapshot]. Empty with that
+	// mode mounts a copy taken when the sandbox starts.
+	Snapshot string `json:"snapshot,omitempty"`
 	// Mode defaults to [MountReadWrite].
 	Mode MountMode `json:"mode,omitempty"`
 }

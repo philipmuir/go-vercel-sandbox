@@ -10,6 +10,10 @@
 //	cli-vercel-sbx move    <name> <region>    change the region it runs in, e.g. syd1
 //	cli-vercel-sbx create  [name]             a new persistent sandbox (-region, -image)
 //	cli-vercel-sbx delete  <name>             the sandbox and its snapshots
+//	cli-vercel-sbx drive   list | create <name> | info <name> | delete <name>
+//
+// A drive is a directory that outlives sandboxes. Create one in a region
+// (-region), then mount it with -mount drive:/path on create.
 //
 // Credentials are read from an env file (-env, default ".env"): VERCEL_TOKEN,
 // VERCEL_TEAM_ID (or VERCEL_ORG_ID) and VERCEL_PROJECT_ID. The token is never
@@ -46,6 +50,10 @@ commands:
   move    <name> <region>       change the region the sandbox runs in (it must be stopped)
   create  [name]                create a persistent sandbox, using -region and -image
   delete  <name>                delete the sandbox and the snapshots only it uses
+  drive list                    drives in the project
+  drive create <name>           get a drive, creating it in -region if there is none
+  drive info   <name>           metadata and named snapshots
+  drive delete <name>           delete the drive, its data and its named snapshots
 
 flags:
 `
@@ -57,6 +65,8 @@ func main() {
 	region := flag.String("region", "", "create: region to run in, e.g. syd1 (default: the API's, iad1)")
 	image := flag.String("image", "", "create: base image, e.g. vercel/sandbox/node:24 (default: the API's)")
 	sudo := flag.Bool("sudo", false, "exec: run the command as root")
+	mounts := flag.String("mount", "", "create: drives to mount, comma-separated, each drive:/path or drive:/path:snapshot")
+	allow := flag.String("allow", "", "create: comma-separated domains the sandbox may reach; everything else is denied")
 	flag.Usage = func() {
 		fmt.Fprint(os.Stderr, usage)
 		flag.PrintDefaults()
@@ -72,7 +82,7 @@ func main() {
 	ctx, cancelTimeout := context.WithTimeout(ctx, *timeout)
 	defer cancelTimeout()
 
-	code, err := run(ctx, *envFile, *stopAfter, options{region: *region, image: *image, sudo: *sudo}, flag.Args())
+	code, err := run(ctx, *envFile, *stopAfter, options{region: *region, image: *image, sudo: *sudo, mounts: *mounts, allow: *allow}, flag.Args())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cli-vercel-sbx:", describe(err))
 		if code == 0 {
@@ -83,12 +93,14 @@ func main() {
 	os.Exit(code)
 }
 
-// options are the flags that only some commands read: region and image by
-// create, sudo by exec.
+// options are the flags that only some commands read: region by create and
+// drive create, image, mounts and allow by create, sudo by exec.
 type options struct {
 	region string
 	image  string
 	sudo   bool
+	mounts string
+	allow  string
 }
 
 func run(ctx context.Context, envFile string, stopAfter bool, opts options, args []string) (int, error) {
@@ -165,6 +177,11 @@ func run(ctx context.Context, envFile string, stopAfter bool, opts options, args
 			return 1, err
 		}
 		return 0, maybeStop(ctx, sb, stopAfter)
+	case "drive":
+		if len(rest) == 0 {
+			return 2, errors.New("drive: give list, create, info or delete")
+		}
+		return driveCommand(ctx, client, rest[0], rest[1:], opts)
 	case "delete":
 		name, _, err := nameAndRest(cmd, rest)
 		if err != nil {
@@ -398,14 +415,23 @@ func move(ctx context.Context, client *sandbox.Client, name string, region sandb
 // create makes a persistent sandbox with a five-minute session timeout and
 // reports how long the first start took.
 func create(ctx context.Context, client *sandbox.Client, name string, opts options) (*sandbox.Sandbox, error) {
-	began := time.Now()
-	sb, err := client.Create(ctx, sandbox.CreateParams{
+	mounts, err := parseMounts(opts.mounts)
+	if err != nil {
+		return nil, err
+	}
+	params := sandbox.CreateParams{
 		Name:       name,
 		Region:     sandbox.Region(opts.region),
 		Image:      opts.image,
 		Persistent: sandbox.PersistenceOn,
 		Timeout:    5 * time.Minute,
-	})
+		Mounts:     mounts,
+	}
+	if opts.allow != "" {
+		params.NetworkPolicy = &sandbox.NetworkPolicy{Allow: strings.Split(opts.allow, ",")}
+	}
+	began := time.Now()
+	sb, err := client.Create(ctx, params)
 	took := time.Since(began)
 	if err != nil {
 		return nil, fmt.Errorf("create (failed after %s): %w", took.Round(time.Millisecond), err)
@@ -413,6 +439,120 @@ func create(ctx context.Context, client *sandbox.Client, name string, opts optio
 	fmt.Fprintf(os.Stderr, "created %s in %s\n", sb.Name(), took.Round(time.Millisecond))
 	printInfo(sb)
 	return sb, nil
+}
+
+// parseMounts reads the -mount flag: comma-separated drive:/path entries,
+// each optionally ending in :snapshot for a read-only copy taken at mount time.
+func parseMounts(spec string) (map[string]sandbox.Mount, error) {
+	if spec == "" {
+		return nil, nil
+	}
+	mounts := map[string]sandbox.Mount{}
+	for _, entry := range strings.Split(spec, ",") {
+		parts := strings.Split(entry, ":")
+		if len(parts) < 2 || len(parts) > 3 || parts[0] == "" || !strings.HasPrefix(parts[1], "/") {
+			return nil, fmt.Errorf("-mount %q: want drive:/path or drive:/path:snapshot", entry)
+		}
+		m := sandbox.Mount{Drive: parts[0], Mode: sandbox.MountReadWrite}
+		if len(parts) == 3 {
+			if parts[2] != string(sandbox.MountSnapshot) && parts[2] != string(sandbox.MountReadWrite) {
+				return nil, fmt.Errorf("-mount %q: mode must be read-write or snapshot", entry)
+			}
+			m.Mode = sandbox.MountMode(parts[2])
+		}
+		mounts[parts[1]] = m
+	}
+	return mounts, nil
+}
+
+func driveCommand(ctx context.Context, client *sandbox.Client, sub string, args []string, opts options) (int, error) {
+	if sub == "list" {
+		return 0, listDrives(ctx, client)
+	}
+	name, _, err := nameAndRest("drive "+sub, args)
+	if err != nil {
+		return 2, err
+	}
+	switch sub {
+	case "create":
+		began := time.Now()
+		d, err := client.GetOrCreateDrive(ctx, sandbox.GetOrCreateDriveParams{Name: name, Region: sandbox.Region(opts.region)})
+		if err != nil {
+			return 1, fmt.Errorf("drive create: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "drive %s ready in %s\n", name, time.Since(began).Round(time.Millisecond))
+		printDrive(d.Info())
+		if opts.region != "" && d.Info().Region != sandbox.Region(opts.region) {
+			return 1, fmt.Errorf("drive create: %s already exists in %s, not %s", name, d.Info().Region, opts.region)
+		}
+		return 0, nil
+	case "info":
+		d, err := client.GetDrive(ctx, name)
+		if err != nil {
+			return 1, err
+		}
+		printDrive(d.Info())
+		snaps, err := d.ListSnapshots(ctx, sandbox.ListDriveSnapshotsParams{})
+		if err != nil {
+			return 1, fmt.Errorf("list drive snapshots: %w", err)
+		}
+		fmt.Printf("\nnamed snapshots (%d):\n", len(snaps.Items))
+		for _, s := range snaps.Items {
+			fmt.Printf("  %s  %s  created %s\n", s.Name, size(s.SizeBytes), when(s.CreatedAt))
+		}
+		return 0, nil
+	case "delete":
+		d, err := client.GetDrive(ctx, name)
+		if err != nil {
+			return 1, err
+		}
+		if err := d.Delete(ctx); err != nil {
+			return 1, fmt.Errorf("drive delete: %w", err)
+		}
+		fmt.Printf("deleted drive %s, its data and its named snapshots\n", name)
+		return 0, nil
+	default:
+		return 2, fmt.Errorf("drive: unknown command %q (list, create, info, delete)", sub)
+	}
+}
+
+func listDrives(ctx context.Context, client *sandbox.Client) error {
+	page, err := client.ListDrives(ctx, sandbox.ListDrivesParams{})
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tREGION\tMAX SIZE\tMOUNTED BY\tCREATED")
+	n := 0
+	for d, err := range page.All(ctx) {
+		if err != nil {
+			w.Flush()
+			return err
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", d.Name, d.Region, size(d.MaxSizeBytes), dash(d.CurrentSandboxName), when(d.CreatedAt))
+		n++
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	fmt.Printf("%d drive(s) in project %s\n", n, client.ProjectID())
+	return nil
+}
+
+func printDrive(d sandbox.DriveInfo) {
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	row := func(k string, v any) { fmt.Fprintf(w, "%s\t%v\n", k, v) }
+	row("name", d.Name)
+	row("id", d.ID)
+	row("region", d.Region)
+	row("max size", size(d.MaxSizeBytes))
+	row("mounted read-write by", dash(d.CurrentSandboxName))
+	row("forked from", dash(d.ParentDriveID))
+	row("created", when(d.CreatedAt))
+	row("updated", when(d.UpdatedAt))
+	if err := w.Flush(); err != nil {
+		fmt.Fprintln(os.Stderr, "cli-vercel-sbx: write output:", err)
+	}
 }
 
 func deleteSandbox(ctx context.Context, client *sandbox.Client, name string) error {

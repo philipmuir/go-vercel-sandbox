@@ -8,7 +8,7 @@ go run ./examples/basics
 
 They all talk to the real API, so they need credentials: either `VERCEL_OIDC_TOKEN` (run `vercel link` then `vercel env pull`), or `VERCEL_TOKEN` with `VERCEL_TEAM_ID` and `VERCEL_PROJECT_ID`. They create real sandboxes, which are billed while running.
 
-On exit each example stops its sandbox and leaves it in place, so you can inspect it in the dashboard or resume it. A stopped sandbox is not billed for compute. Pass `--cleanup` to delete it instead, along with any snapshots it took:
+On exit each example stops its sandbox and leaves it in place, so you can inspect it in the dashboard or resume it. A stopped sandbox is not billed for compute. Pass `--cleanup` to delete it instead, along with any snapshots it took and any drives it made:
 
 ```sh
 go run ./examples/basics --cleanup
@@ -31,11 +31,13 @@ The ending is shared by all examples and lives in [`internal/teardown`](internal
 | [`standalone-client`](standalone-client/main.go) | Injecting one `Client` into a service, request logging with `slog`, per-attempt and whole-call time limits | Python `sandbox_08_standalone_client` |
 | [`users`](users/main.go) | One function run as the sandbox, a session and two Linux users; file isolation; a shared group directory | Python `sandbox_10_users` |
 | [`network-policy`](network-policy/main.go) | Allowing one API only, with its token injected by the network layer and never present in the sandbox | Python `sandbox_01_async_code_review` |
+| [`drives`](drives/main.go) | Creating a drive, listing drives, mounting it in a sandbox, and reading it back through a read-only snapshot mount | TypeScript `@vercel/drives` README |
+| [`drive-fork`](drive-fork/main.go) | Forking a drive and changing the fork while a snapshot of the source stays as it was | Python `sandbox_10_drive_fork` |
+| [`drive-workers`](drive-workers/main.go) | Seeding a base drive and giving a worker its own writable fork | TypeScript drive example in the Vercel Sandbox skill |
 
 ## Not ported
 
 - TypeScript `ai-example` and `workflow-code-runner`: Next.js applications built around a language model and Vercel Workflows.
 - Python `sandbox_04_dev_server`: covered by `dev-server`.
 - Python `sandbox_09_interactive_session`: needs a terminal client, which this SDK does not include.
-- Python `sandbox_10_drive_fork`: needs the drives client, which this SDK does not include.
 - Python `sandbox_10_mcp_everything`: needs an MCP client library.

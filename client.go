@@ -172,3 +172,31 @@ func SnapshotTree(ctx context.Context, params SnapshotTreeParams) (*Page[Snapsho
 	}
 	return c.SnapshotTree(ctx, params)
 }
+
+// GetDrive fetches a drive by name using the default client. See
+// [Client.GetDrive].
+func GetDrive(ctx context.Context, name string) (*Drive, error) {
+	c, err := DefaultClient()
+	if err != nil {
+		return nil, err
+	}
+	return c.GetDrive(ctx, name)
+}
+
+// GetOrCreateDrive uses the default client. See [Client.GetOrCreateDrive].
+func GetOrCreateDrive(ctx context.Context, params GetOrCreateDriveParams) (*Drive, error) {
+	c, err := DefaultClient()
+	if err != nil {
+		return nil, err
+	}
+	return c.GetOrCreateDrive(ctx, params)
+}
+
+// ListDrives lists drives using the default client. See [Client.ListDrives].
+func ListDrives(ctx context.Context, params ListDrivesParams) (*Page[DriveInfo], error) {
+	c, err := DefaultClient()
+	if err != nil {
+		return nil, err
+	}
+	return c.ListDrives(ctx, params)
+}

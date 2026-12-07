@@ -201,6 +201,25 @@ page, err := sandbox.ListSnapshots(ctx, sandbox.ListSnapshotsParams{})
 err = snap.Delete(ctx)
 ```
 
+## Drives
+
+A drive is a directory that outlives the sandboxes it is mounted into. It belongs to one project and one region, and a sandbox can only mount a drive in its own region.
+
+```go
+drive, err := sandbox.GetOrCreateDrive(ctx, sandbox.GetOrCreateDriveParams{Name: "workspace", Region: "iad1"})
+sb, err := sandbox.Create(ctx, sandbox.CreateParams{
+	Region: drive.Info().Region,
+	Mounts: map[string]sandbox.Mount{"/data": drive.Mount()},
+})
+
+drive, err = sandbox.GetDrive(ctx, "workspace")
+page, err := sandbox.ListDrives(ctx, sandbox.ListDrivesParams{})
+fork, err := drive.Fork(ctx, "workspace-copy") // an independent, writable copy
+err = fork.Delete(ctx)
+```
+
+Only one sandbox at a time can mount a drive read-write, and what it wrote is saved when it stops. Any number can mount a read-only copy: `drive.SnapshotMount()` takes one when the sandbox starts, and `drive.Snapshot(ctx, "v1")` saves a named version whose `Mount()` can be reused. A new drive belongs to root, so give the directory to the user that will write there. A drive that has never been written cannot be forked.
+
 ## Network policy
 
 ```go
@@ -281,7 +300,6 @@ These parts of the TypeScript SDK are not ported:
 
 - Interactive browser login and reading the Vercel CLI's linked-project files.
 - `defineSandboxProxy`.
-- The drives client. Mounting an existing drive by name works through `CreateParams.Mounts`.
 - The mock server package.
 - Serialization for workflow runtimes.
 - A terminal client. `OpenInteractive` returns the URL and token; connecting is up to you.
